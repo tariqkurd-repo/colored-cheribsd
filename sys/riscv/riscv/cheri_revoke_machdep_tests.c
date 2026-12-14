@@ -47,6 +47,8 @@
 
 #ifdef XYPICASSO
 #include <machine/xypicasso.h>
+#include <machine/pcb.h>
+#include <machine/riscvreg.h>
 #endif
 
 /* Check the coarse-grained MAP bitmap */
@@ -147,6 +149,7 @@ vm_cheri_revoke_test_colour(uintcap_t cut)
 {
 #ifdef XYPICASSO
 	unsigned long col;
+	vm_pointer_t prev_onfault;
 	int byte;
 
 	if (!xypicasso_enabled)
@@ -163,8 +166,19 @@ vm_cheri_revoke_test_colour(uintcap_t cut)
 	if ((curproc->p_flag & P_SYSTEM) != 0)
 		return (0);
 
+	/*
+	 * The sweep calls the test with its own pcb_onfault handler
+	 * installed and user memory access enabled
+	 * (CHERI_CAPREVOKE_FAST_COPYIN); fubyte() clears both on return, so
+	 * the next shadow bitmap load would panic.  Restore them.
+	 */
+	prev_onfault = curthread->td_pcb->pcb_onfault;
 	byte = fubyte((const volatile uint8_t * __capability)
 	    xypicasso_ctable_ucap + col / 8);
+	if (prev_onfault != 0) {
+		curthread->td_pcb->pcb_onfault = prev_onfault;
+		csr_set(sstatus, SSTATUS_SUM);
+	}
 	if (byte == -1) {
 		/*
 		 * The hardware colour check would fault too, so the
