@@ -72,6 +72,9 @@
 #include <machine/pcpu.h>
 
 #include <machine/resource.h>
+#ifdef XYPICASSO
+#include <machine/xypicasso.h>
+#endif
 
 #ifdef KDTRACE_HOOKS
 #include <sys/dtrace_bsd.h>
@@ -656,6 +659,10 @@ do_trap_supervisor(struct trapframe *frame)
 #endif
 		break;
 	case SCAUSE_ILLEGAL_INSTRUCTION:
+#ifdef XYPICASSO
+		if (xypicasso_probe_trap(frame))
+			break;
+#endif
 		dump_regs(frame);
 		panic("Illegal instruction 0x%0*lx at %#lx",
 		    (frame->tf_stval & 0x3) != 0x3 ? 4 : 8,
@@ -790,6 +797,15 @@ do_trap_user(struct trapframe *frame)
 #endif
 		page_fault_handler(frame, 1);
 		break;
+#ifdef XYPICASSO
+	case SCAUSE_CHERI_LOAD_COLOUR_FAULT:
+	case SCAUSE_CHERI_STORE_AMO_COLOUR_FAULT:
+		/* Access through a capability whose colour is disabled. */
+		call_trapsignal(td, SIGSEGV, SEGV_ACCERR, frame->tf_stval,
+		    exception, 0);
+		userret(td, frame);
+		break;
+#endif
 	case SCAUSE_ECALL_USER:
 		frame->tf_sepc += 4;	/* Next instruction */
 		ecall_handler();

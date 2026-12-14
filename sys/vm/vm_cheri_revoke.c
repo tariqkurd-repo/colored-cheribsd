@@ -65,6 +65,9 @@
 #include <cheri/revoke.h>
 #include <cheri/revoke_kern.h>
 #include <vm/vm_cheri_revoke.h>
+#ifdef XYPICASSO
+#include <machine/xypicasso.h>
+#endif
 
 static void vm_cheri_revoke_pass_pre(vm_map_t);
 static void vm_cheri_revoke_pass_post(vm_map_t);
@@ -1489,6 +1492,64 @@ out:
 
 	return (error);
 }
+
+#ifdef XYPICASSO
+/*
+ * Map the Xypicasso colour table (512 KB, one enable bit per colour) at
+ * sv_xypicasso_ctable.  It is an ordinary anonymous, user read/write,
+ * copy-on-write mapping, so fork() gives the child a copy of the parent's
+ * enables (the child inherits the parent's coloured heap capabilities) and
+ * exec()/exit() tear it down with the rest of the address space.  The
+ * allocator in libc sets and clears the enables directly; the colour
+ * checks read it with the privilege of the checked access.  It is zero
+ * filled, so all colours start disabled.
+ *
+ * This replaces the PICASSO prototype's per-process "sealing bitmap" and
+ * its persistent copy (cc_revoke.c): the copy is not needed because the
+ * revocation sweep reads the live table, see vm_cheri_revoke_test_colour().
+ */
+int
+vm_map_install_xypicasso_ctable(struct vm_map *map, struct sysentvec *sv)
+{
+	vm_offset_t start_addr = sv->sv_xypicasso_ctable;
+	vm_offset_t end_addr = start_addr + XYPICASSO_CTABLE_SIZE;
+	vm_object_t vmo;
+	vm_pointer_t start;
+	int error;
+
+	if (!xypicasso_enabled || start_addr == 0)
+		return (KERN_SUCCESS);
+
+	vmo = vm_object_allocate(OBJT_SWAP, end_addr - start_addr);
+	/* The table never holds capabilities. */
+	vm_object_set_flag(vmo, OBJ_NOCAP);
+
+	vm_map_lock(map);
+	start = start_addr; /* upcast to NULL-derived cap */
+	error = vm_map_reservation_create_locked(map, &start,
+	    end_addr - start_addr, VM_PROT_READ | VM_PROT_WRITE);
+	if (error != KERN_SUCCESS)
+		goto out;
+	KASSERT((ptraddr_t)start == start_addr,
+	    ("vm_map_reservation_create_locked moved the colour table"));
+
+	error = vm_map_insert_name(map, vmo, 0, start, end_addr,
+	    VM_PROT_READ | VM_PROT_WRITE, VM_PROT_READ | VM_PROT_WRITE,
+	    0, start_addr, "sys:colour_table");
+	if (error != KERN_SUCCESS) {
+		int error2 __diagused;
+
+		error2 = vm_map_reservation_delete_locked(map, start_addr);
+		KASSERT(error2 == KERN_SUCCESS,
+		    ("vm_map_install_xypicasso_ctable can't undo"));
+	}
+out:
+	vm_map_unlock(map);
+	if (error != KERN_SUCCESS)
+		vm_object_deallocate(vmo);
+	return (error);
+}
+#endif /* XYPICASSO */
 
 void
 vm_cheri_revoke_publish_epochs(

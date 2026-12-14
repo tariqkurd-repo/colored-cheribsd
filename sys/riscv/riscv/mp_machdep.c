@@ -68,6 +68,10 @@
 #ifdef FDT
 #include <dev/ofw/openfirm.h>
 #include <dev/ofw/ofw_cpu.h>
+
+#ifdef XYPICASSO
+#include <machine/xypicasso.h>
+#endif
 #endif
 
 #define	MP_BOOTSTACK_SIZE	(kstack_pages * PAGE_SIZE)
@@ -208,6 +212,11 @@ init_secondary(uint64_t hart)
 
 	/* Activate process 0's pmap. */
 	pmap_activate_boot(vmspace_pmap(proc0.p_vmspace));
+
+#ifdef XYPICASSO
+	/* Point this hart's sctbc at the per-address-space colour table. */
+	xypicasso_init_hart();
+#endif
 
 	mtx_lock_spin(&ap_boot_mtx);
 

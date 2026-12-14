@@ -32,6 +32,7 @@
 
 #include <sys/param.h>
 #include <sys/systm.h>
+#include <sys/proc.h>
 
 #include <machine/_inttypes.h>
 #include <cheri/cheri.h>
@@ -43,6 +44,10 @@
 #include <vm/vm_param.h>
 #include <vm/vm_map.h>
 #include <vm/vm_cheri_revoke.h>
+
+#ifdef XYPICASSO
+#include <machine/xypicasso.h>
+#endif
 
 /* Check the coarse-grained MAP bitmap */
 static inline unsigned long
@@ -128,10 +133,58 @@ vm_cheri_revoke_test_range(vm_offset_t start, vm_offset_t end, uintcap_t cut)
 // TODO: if ((perms & CHERI_PERMS_HWALL_OTYPE) != 0)
 // TODO: if ((perms & CHERI_PERMS_HWALL_CID) != 0)
 
+/*
+ * Xypicasso: a capability with a non-zero colour must be revoked if its
+ * colour is disabled in the process's colour table.  This is the PICASSO
+ * prototype's sealing-bitmap test (vm_cheri_revoke_test_mem_cc) with the
+ * Xypicasso COL field (YCOLR) instead of the v9 otype, and the enable
+ * polarity inverted (1 = enabled).  The live table is read: userland only
+ * returns a colour to its free pool if it was disabled before the sweep
+ * started, and a colour cannot be re-enabled until it has been returned.
+ */
+static inline unsigned long
+vm_cheri_revoke_test_colour(uintcap_t cut)
+{
+#ifdef XYPICASSO
+	unsigned long col;
+	int byte;
+
+	if (!xypicasso_enabled)
+		return (0);
+	col = xyp_ycolr((void * __capability)cut);
+	if (__predict_true(col == 0))
+		return (0);
+
+	/*
+	 * The table is per address space; it can only be read from the
+	 * owning process's context.  Colour reuse therefore requires a
+	 * synchronous cheri_revoke() by the owning process (libc does this).
+	 */
+	if ((curproc->p_flag & P_SYSTEM) != 0)
+		return (0);
+
+	byte = fubyte((const volatile uint8_t * __capability)
+	    xypicasso_ctable_ucap + col / 8);
+	if (byte == -1) {
+		/*
+		 * The hardware colour check would fault too, so the
+		 * capability is unusable: revoking it is safe.
+		 */
+		return (1);
+	}
+	return (((byte >> (col % 8)) & 1) == 0);
+#else
+	return (0);
+#endif
+}
+
 static unsigned long
 vm_cheri_revoke_test_just_mem(const uint8_t * __capability crshadow,
     uintcap_t cut, unsigned long perms, vm_offset_t start, vm_offset_t end)
 {
+	if (vm_cheri_revoke_test_colour(cut))
+		return (1);
+
 	if ((perms & (CHERI_PERMS_HWALL_MEMORY | CHERI_PERM_SW_VMEM)) != 0) {
 		if (vm_cheri_revoke_test_mem_map(crshadow, cut))
 			return (1);
@@ -147,6 +200,9 @@ static unsigned long
 vm_cheri_revoke_test_just_mem_fine(const uint8_t * __capability crshadow,
     uintcap_t cut, unsigned long perms, vm_offset_t start, vm_offset_t end)
 {
+	if (vm_cheri_revoke_test_colour(cut))
+		return (1);
+
 	/*
 	 * Most capabilities are memory capabilities, most are unrevoked,
 	 * and comparatively few are VMMAP-bearing.... so do the load
@@ -168,6 +224,9 @@ static unsigned long
 vm_cheri_revoke_test_mem_fine_range(const uint8_t * __capability crshadow,
     uintcap_t cut, unsigned long perms, vm_offset_t start, vm_offset_t end)
 {
+	if (vm_cheri_revoke_test_colour(cut))
+		return (1);
+
 	/*
 	 * Only check the capability if it has some memory permissions.
 	 */

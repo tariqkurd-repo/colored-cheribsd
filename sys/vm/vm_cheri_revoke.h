@@ -105,6 +105,9 @@ void vm_cheri_assert_consistent_clg(struct vm_map *map);
 
 /*  Shadow region installation into vm map */
 int vm_map_install_cheri_revoke_shadow(struct vm_map *map, struct sysentvec *);
+#ifdef XYPICASSO
+int vm_map_install_xypicasso_ctable(struct vm_map *map, struct sysentvec *);
+#endif
 
 /*  Shadow map capability constructor */
 void * __capability vm_cheri_revoke_shadow_cap(struct sysentvec *,

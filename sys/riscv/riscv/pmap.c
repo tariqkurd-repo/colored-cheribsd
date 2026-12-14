@@ -157,6 +157,9 @@
 #include <machine/pcb.h>
 #include <machine/sbi.h>
 #include <machine/thead.h>
+#ifdef XYPICASSO
+#include <machine/xypicasso.h>
+#endif
 
 #include <cheri/cheric.h>
 
@@ -6242,6 +6245,9 @@ update_crg:
 #endif
 
 	sfence_vma();
+#ifdef XYPICASSO
+	xypicasso_pmap_switch();
+#endif
 }
 
 void

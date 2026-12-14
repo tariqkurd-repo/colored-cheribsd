@@ -302,6 +302,15 @@ struct cheri_revoke_syscall_info {
 #define	CHERI_REVOKE_SHADOW_INFO_STRUCT		0x03	/* R/O access to shared state */
 
 /*
+ * Xypicasso (RISC-V RVY): read/write access to this process's colour table,
+ * one enable bit per colour (bit col%8 of byte col/8; 1 = enabled).  Fails
+ * with ENOTSUP if the kernel or CPU does not support Xypicasso.  A sweep by
+ * cheri_revoke() also revokes every capability with a non-zero colour whose
+ * enable bit is clear.
+ */
+#define	CHERI_REVOKE_SHADOW_COLOUR_TABLE	0x04
+
+/*
  * XXX This should go away as soon as we have allocators w/ per-arena shadows
  * or come to depend on CHERI+MTE, whichever happens first.  However, the
  * minimal-bookkeeping version of libmrs uses this, and that's very convenient.

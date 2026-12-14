@@ -1469,6 +1469,12 @@ exec_map_stack(struct image_params *imgp)
 
 		if (error != KERN_SUCCESS)
 			return (vm_mmap_to_errno(error));
+#ifdef XYPICASSO
+		/* Xypicasso colour table (no-op without Xypicasso). */
+		error = vm_map_install_xypicasso_ctable(map, sv);
+		if (error != KERN_SUCCESS)
+			return (vm_mmap_to_errno(error));
+#endif
 	}
 #endif
 

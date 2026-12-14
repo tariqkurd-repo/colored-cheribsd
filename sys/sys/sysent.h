@@ -130,6 +130,7 @@ struct sysentvec {
 	vm_offset_t	sv_cheri_revoke_shadow_offset;
 	vm_offset_t	sv_cheri_revoke_shadow_length;
 	vm_offset_t	sv_cheri_revoke_info_page;
+	vm_offset_t	sv_xypicasso_ctable;	/* Xypicasso colour table */
 #endif
 	size_t		sv_psstringssz;	/* PS_STRINGS size */
 	int		sv_stackprot;	/* vm protection for stack */

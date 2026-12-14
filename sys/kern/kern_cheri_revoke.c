@@ -59,6 +59,9 @@
 #include <cheri/revoke.h>
 #include <cheri/revoke_kern.h>
 #include <vm/vm_cheri_revoke.h>
+#ifdef XYPICASSO
+#include <machine/xypicasso.h>
+#endif
 #include <sys/syscallsubr.h>
 
 /*
@@ -875,6 +878,19 @@ kern_cheri_revoke_get_shadow(struct thread *td, int flags,
 
 		break;
 	    }
+	case CHERI_REVOKE_SHADOW_COLOUR_TABLE:
+#ifdef XYPICASSO
+		if (!xypicasso_enabled ||
+		    curproc->p_sysent->sv_xypicasso_ctable == 0)
+			return (ENOTSUP);
+		cres = cheri_capability_build_user_data(
+		    CHERI_PERM_LOAD | CHERI_PERM_STORE | CHERI_PERM_GLOBAL,
+		    curproc->p_sysent->sv_xypicasso_ctable,
+		    XYPICASSO_CTABLE_SIZE, 0);
+		break;
+#else
+		return (ENOTSUP);
+#endif
 	case CHERI_REVOKE_SHADOW_INFO_STRUCT:
 	case CHERI_REVOKE_SHADOW_NOVMEM_ENTIRE: // XXX
 	    {

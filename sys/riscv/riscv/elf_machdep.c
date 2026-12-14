@@ -61,6 +61,10 @@
 #include <vm/vm_cheri_revoke.h>
 #endif
 
+#ifdef XYPICASSO
+#include <machine/xypicasso.h>
+#endif
+
 #include "linker_if.h"
 
 #ifdef __CHERI_PURE_CAPABILITY__
@@ -204,6 +208,20 @@ elf64_register_sysvec(void *arg)
 	/* It's ugly, but simple: manage the info page as a separate object */
 	sv->sv_cheri_revoke_info_page =
 	    sv->sv_cheri_revoke_shadow_base - PAGE_SIZE;
+
+#ifdef XYPICASSO
+	/*
+	 * The Xypicasso colour table (one enable bit per colour) sits below
+	 * the info page, aligned to its own size as Xctbc requires.  It is
+	 * only mapped (at exec) if the CPU implements Xypicasso.  sctbc is
+	 * global per hart, so the purecap sysvec's address is the one used.
+	 */
+	sv->sv_xypicasso_ctable =
+	    rounddown2(sv->sv_cheri_revoke_info_page, XYPICASSO_CTABLE_ALIGN) -
+	    XYPICASSO_CTABLE_SIZE;
+	if ((sv->sv_flags & SV_CHERI) != 0)
+		xypicasso_ctable_va = sv->sv_xypicasso_ctable;
+#endif
 #endif
 
 }
