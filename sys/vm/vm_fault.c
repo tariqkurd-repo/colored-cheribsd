@@ -115,6 +115,9 @@
 #include <vm/vm_radix.h>
 #include <vm/vm_extern.h>
 #include <vm/vm_reserv.h>
+#ifdef XYPICASSO
+#include <machine/xypicasso.h>
+#endif
 
 #define PFBAK 4
 #define PFFOR 4
@@ -2393,6 +2396,11 @@ vm_fault_quick_hold_pages(vm_map_t map, void * __capability addr, vm_size_t len,
 		return (0);
 #if __has_feature(capabilities)
 	if (!cheri_can_access(addr, vm_prot2perms(0, prot), len))
+		return (-1);
+#endif
+#ifdef XYPICASSO
+	/* The held pages are accessed without a colour check. */
+	if (xypicasso_cap_colour_disabled(map, addr))
 		return (-1);
 #endif
 	start = (__cheri_addr vm_offset_t)trunc_page(addr);

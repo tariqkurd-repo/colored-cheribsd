@@ -54,6 +54,10 @@
 #include <sys/sysctl.h>
 #include <sys/sysent.h>
 
+#include <vm/vm.h>
+#include <vm/pmap.h>
+#include <vm/vm_map.h>
+
 #include <cheri/cheri.h>
 #include <cheri/cheric.h>
 
@@ -163,6 +167,38 @@ xypicasso_pmap_switch(void)
 	 * selects a different table: synchronise all colour enables.
 	 */
 	xyp_yfence_rvk_all();
+}
+
+/*
+ * Return true if c is a coloured capability whose colour is disabled in the
+ * colour table of map.  Kernel paths that hold user pages and then access
+ * them through the direct map (vm_fault_quick_hold_pages() callers such as
+ * vn_io_fault, physio, pipe direct writes, aio) bypass the hardware colour
+ * check, so they must call this first.  The table is only readable for the
+ * current address space; for another map no check is made.  If the enable
+ * word cannot be read (e.g. a non-resident page with page faults disabled)
+ * the colour is treated as disabled, which is also its value if the page
+ * was never written.
+ */
+bool
+xypicasso_cap_colour_disabled(vm_map_t map, const void * __capability c)
+{
+	const void * __capability w;
+	unsigned long col;
+	int64_t word;
+
+	if (!xypicasso_enabled || !cheri_tag_get(c))
+		return (false);
+	col = xyp_ycolr(c);
+	if (col == 0)
+		return (false);
+	if (curproc == NULL || map != &curproc->p_vmspace->vm_map)
+		return (false);
+	w = cheri_address_set(xypicasso_ctable_ucap,
+	    xypicasso_ctable_va + (col / 64) * sizeof(uint64_t));
+	if (fueword64(w, &word) != 0)
+		return (true);
+	return ((word & XYP_ENABLE_MASK(col)) == 0);
 }
 
 static void

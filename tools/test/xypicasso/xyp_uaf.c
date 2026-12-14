@@ -18,6 +18,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/wait.h>
 
 static sigjmp_buf env;
 static volatile int got_sig, got_code, got_trapno;
@@ -34,8 +35,12 @@ static int fails;
 	else { printf("FAIL: " __VA_ARGS__); fails++; } printf("\n"); } while (0)
 
 int
-main(void)
+main(int argc, char **argv)
 {
+	const char *dir = argc > 1 ? argv[1] : "/tmp";
+	char path[256];
+	static char big[16384] __attribute__((aligned(4096)));
+	void *bigp;
 	void *table;
 	static char buf[64];
 	volatile char *p;
@@ -61,7 +66,8 @@ main(void)
 	p[0] = 'a'; p[1] = p[0];
 	CHECK(p[1] == 'a', "access with colour enabled");
 
-	fd = open("/tmp/xyp_uaf.out", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+	snprintf(path, sizeof(path), "%s/xyp_uaf.out", dir);
+	fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	r = write(fd, (const void *)p, 16);
 	CHECK(r == 16, "write() from enabled buffer r=%zd", r);
 
@@ -89,14 +95,58 @@ main(void)
 		close(pfd[0]); close(pfd[1]);
 	}
 	/*
-	 * Regular-file write: vn_io_fault holds the user pages and copies
-	 * through the kernel's direct map, so no colour check is made.
-	 * Known gap, reported but not counted as a failure.
+	 * Large pipe write: >= PIPE_MINDIRECT with a reader makes pipe_write
+	 * hold the writer's pages (direct write) instead of copyin().
+	 */
+	bigp = xyp_ycolw(big, col + 1);
+	xyp_colour_enable(table, col + 1);
+	xyp_colour_disable(table, col + 1);
+	{
+		int pfd[2];
+		pid_t pid;
+
+		pipe(pfd);
+		pid = fork();
+		if (pid == 0) {
+			char rb[4096];
+
+			close(pfd[1]);
+			while (read(pfd[0], rb, sizeof(rb)) > 0)
+				;
+			_exit(0);
+		}
+		close(pfd[0]);
+		errno = 0;
+		r = write(pfd[1], bigp, sizeof(big));
+		CHECK(r == -1 && errno == EFAULT,
+		    "16K pipe write() from stale buffer r=%zd errno=%d", r, errno);
+		close(pfd[1]);
+		waitpid(pid, NULL, 0);
+	}
+	/* Large regular-file write from the stale buffer. */
+	errno = 0;
+	r = write(fd, bigp, sizeof(big));
+	CHECK(r == -1 && errno == EFAULT,
+	    "16K write() to file from stale buffer r=%zd errno=%d", r, errno);
+	/*
+	 * Regular-file write: vn_io_fault retries a faulting copyin by holding
+	 * the user pages and copying through the direct map; the kernel must
+	 * check the colour before holding them.
 	 */
 	errno = 0;
 	r = write(fd, (const void *)p, 16);
-	printf("%s: write() to file from stale buffer r=%zd errno=%d\n",
-	    r == -1 && errno == EFAULT ? "PASS" : "KNOWN GAP (vn_io_fault)", r, errno);
+	CHECK(r == -1 && errno == EFAULT,
+	    "write() to file from stale buffer r=%zd errno=%d", r, errno);
+	/* Same for a read() from a regular file into the stale buffer. */
+	{
+		int rfd = open(path, O_RDONLY);
+
+		errno = 0;
+		r = read(rfd, (void *)p, 16);
+		CHECK(r == -1 && errno == EFAULT,
+		    "read() from file into stale buffer r=%zd errno=%d", r, errno);
+		close(rfd);
+	}
 	close(fd);
 	fd = open("/dev/zero", O_RDONLY);
 	errno = 0;

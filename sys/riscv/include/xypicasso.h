@@ -179,6 +179,9 @@ void	xypicasso_init_hart(void);
 void	xypicasso_pmap_switch(void);
 struct trapframe;
 bool	xypicasso_probe_trap(struct trapframe *frame);
+struct vm_map;
+bool	xypicasso_cap_colour_disabled(struct vm_map *map,
+	    const void * __capability c);
 #endif
 
 #endif /* !_MACHINE_XYPICASSO_H_ */
