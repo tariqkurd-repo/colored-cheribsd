@@ -886,7 +886,8 @@ kern_cheri_revoke_get_shadow(struct thread *td, int flags,
 		cres = cheri_capability_build_user_data(
 		    CHERI_PERM_LOAD | CHERI_PERM_STORE | CHERI_PERM_GLOBAL,
 		    curproc->p_sysent->sv_xypicasso_ctable,
-		    XYPICASSO_CTABLE_SIZE, 0);
+		    XYPICASSO_CTABLE_SIZE,
+		    curproc->p_sysent->sv_xypicasso_ctable);
 		break;
 #else
 		return (ENOTSUP);

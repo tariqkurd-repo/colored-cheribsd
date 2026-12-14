@@ -190,7 +190,7 @@ xypicasso_init(void *arg __unused)
 	 * is an ordinary user mapping.
 	 */
 	xypicasso_ctable_ucap = cheri_capability_build_user_data(CHERI_PERM_LOAD,
-	    xypicasso_ctable_va, XYPICASSO_CTABLE_SIZE, 0);
+	    xypicasso_ctable_va, XYPICASSO_CTABLE_SIZE, xypicasso_ctable_va);
 	xypicasso_enabled = true;
 	xypicasso_init_hart();
 	printf("xypicasso: colour-based use-after-free protection enabled, "
