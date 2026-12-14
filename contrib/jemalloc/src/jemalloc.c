@@ -3798,9 +3798,25 @@ je_malloc_underlying_allocation(void *ptr) {
 		    CHERI_PERM_SW_VMEM | CHERI_PERM_NO_QUARANTINE);
 		void *ptr_check = cheri_perms_clear(ptr,
 		    CHERI_PERM_NO_QUARANTINE);
+#ifdef __riscv_y
+		/*
+		 * With Xypicasso, malloc() may have coloured the pointer
+		 * (the COL field of the metadata), so compare everything
+		 * except the colour.
+		 */
+		if (unlikely(!cheri_tag_get(ptr_check) ||
+		    cheri_is_sealed(ptr_check) ||
+		    cheri_address_get(ptr_check) != cheri_address_get(ret_check) ||
+		    cheri_base_get(ptr_check) != cheri_base_get(ret_check) ||
+		    cheri_length_get(ptr_check) != cheri_length_get(ret_check) ||
+		    cheri_perms_get(ptr_check) != cheri_perms_get(ret_check))) {
+			ret = NULL;
+		}
+#else
 		if (unlikely(!cheri_is_equal_exact(ptr_check, ret_check))) {
 			ret = NULL;
 		}
+#endif
 	}
 
 	check_entry_exit_locking(tsdn);

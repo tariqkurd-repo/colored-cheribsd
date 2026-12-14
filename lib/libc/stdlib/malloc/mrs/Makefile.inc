@@ -16,3 +16,8 @@ MLINKS+= \
 CFLAGS.mrs.c+=-Wno-error=gnu-folding-constant
 
 CFLAGS.mrs.c+=	-DMRS_REAL_PREFIX=${MRS_REAL_PREFIX}
+
+.if ${MACHINE_CPUARCH} == "riscv"
+# Xypicasso colour-based use-after-free protection (needs kernel support).
+CFLAGS.mrs.c+=	-DMRS_XYPICASSO -I${LIBC_SRCTOP}/../../sys/riscv/include
+.endif

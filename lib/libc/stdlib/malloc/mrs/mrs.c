@@ -65,6 +65,12 @@
 #include <cheri/cheric.h>
 
 #include "libc_private.h"
+#ifdef MRS_XYPICASSO
+#include <xypicasso.h>
+#ifndef CHERI_REVOKE_SHADOW_COLOUR_TABLE
+#define	CHERI_REVOKE_SHADOW_COLOUR_TABLE	0x04
+#endif
+#endif
 #include "mrs_utrace.h"
 
 /*
@@ -187,10 +193,83 @@ void *mrs_rallocx(void *, size_t, int);
 void mrs_dallocx(void *, int);
 void mrs_sdallocx(void *, size_t, int);
 
+#ifdef MRS_XYPICASSO
+/*
+ * Xypicasso (PICASSO colours): if the kernel gives us a colour table, every
+ * allocation gets a fresh colour that is enabled, and free() disables it
+ * (amoand.d.rl, then YFENCE.RVK), so any later access through a copy of the
+ * pointer takes a colour fault (SIGSEGV).  Freeing a pointer whose colour is
+ * already disabled (double free) aborts.  Colours are handed out round-robin
+ * from 1 to 2^22-1; there is no other reuse policy.  The underlying
+ * allocator rederives its own (uncoloured) capability on free.
+ */
+static void *xyp_table;
+static _Atomic int xyp_state;		/* 0 unknown, 1 on, -1 off */
+static _Atomic unsigned long xyp_next_col = 1;
+
+static bool
+xyp_on(void)
+{
+	int st = xyp_state;
+	void *t;
+
+	if (__predict_true(st != 0))
+		return (st > 0);
+	if (getenv("_XYPICASSO_DISABLE") == NULL &&
+	    cheri_revoke_get_shadow(CHERI_REVOKE_SHADOW_COLOUR_TABLE, NULL,
+	    &t) == 0) {
+		xyp_table = t;
+		xyp_state = 1;
+		return (true);
+	}
+	xyp_state = -1;
+	return (false);
+}
+
+static void *
+xyp_colour(void *p)
+{
+	unsigned long col;
+	void *q;
+
+	if (p == NULL || !xyp_on() || !cheri_tag_get(p) ||
+	    cheri_is_sealed(p) || xyp_ycolr(p) != 0)
+		return (p);
+	col = atomic_fetch_add(&xyp_next_col, 1) % XYPICASSO_COL_MAX + 1;
+	q = xyp_ycolw(p, col);
+	if (!cheri_tag_get(q))
+		return (p);
+	xyp_colour_enable(xyp_table, col);
+	return (q);
+}
+
+/* Disable the colour of p before it is freed; abort on a double free. */
+static void
+xyp_uncolour(void *p)
+{
+	unsigned long col;
+
+	if (p == NULL || xyp_state <= 0 || !cheri_tag_get(p))
+		return;
+	col = xyp_ycolr(p);
+	if (col == 0)
+		return;
+	if (!xyp_colour_disable(xyp_table, col)) {
+		static const char msg[] =
+		    "free(): colour already disabled (double free)\n";
+		write(STDERR_FILENO, msg, sizeof(msg) - 1);
+		abort();
+	}
+}
+#else
+#define	xyp_colour(p)	(p)
+#define	xyp_uncolour(p)	do { } while (0)
+#endif
+
 void *
 malloc(size_t size)
 {
-	return (mrs_malloc(size));
+	return (xyp_colour(mrs_malloc(size)));
 }
 
 void *
@@ -202,31 +281,52 @@ malloc_no_quarantine(size_t size)
 void
 free(void *ptr)
 {
+	xyp_uncolour(ptr);
 	return (mrs_free(ptr));
 }
 
 void *
 calloc(size_t number, size_t size)
 {
-	return (mrs_calloc(number, size));
+	return (xyp_colour(mrs_calloc(number, size)));
 }
 
 void *
 realloc(void *ptr, size_t size)
 {
+#ifdef MRS_XYPICASSO
+	void *n;
+	size_t old;
+
+	if (xyp_on() && (ptr == NULL || xyp_ycolr(ptr) != 0)) {
+		/* Always move, so that the new block gets a new colour. */
+		n = malloc(size);
+		if (n != NULL && ptr != NULL) {
+			old = cheri_length_get(ptr) - cheri_offset_get(ptr);
+			memcpy(n, ptr, size < old ? size : old);
+			free(ptr);
+		}
+		return (n);
+	}
+#endif
 	return (mrs_realloc(ptr, size));
 }
 
 int
 posix_memalign(void **ptr, size_t alignment, size_t size)
 {
-	return (mrs_posix_memalign(ptr, alignment, size));
+	int ret;
+
+	ret = mrs_posix_memalign(ptr, alignment, size);
+	if (ret == 0)
+		*ptr = xyp_colour(*ptr);
+	return (ret);
 }
 
 void *
 aligned_alloc(size_t alignment, size_t size)
 {
-	return (mrs_aligned_alloc(alignment, size));
+	return (xyp_colour(mrs_aligned_alloc(alignment, size)));
 }
 
 void *
