@@ -230,16 +230,32 @@ static void *
 xyp_colour(void *p)
 {
 	unsigned long col;
+	int tries;
 	void *q;
 
 	if (p == NULL || !xyp_on() || !cheri_tag_get(p) ||
 	    cheri_is_sealed(p) || xyp_ycolr(p) != 0)
 		return (p);
-	col = atomic_fetch_add(&xyp_next_col, 1) % XYPICASSO_COL_MAX + 1;
-	q = xyp_ycolw(p, col);
-	if (!cheri_tag_get(q))
+	/*
+	 * Skip colours that are still enabled: after the colours wrap
+	 * around, a long-lived allocation may still own one, and sharing it
+	 * would make its free() disable the colour of the other allocation.
+	 * If no free colour is found quickly, leave the allocation
+	 * uncoloured.
+	 */
+	for (tries = 0; tries < 64; tries++) {
+		col = atomic_fetch_add(&xyp_next_col, 1) % XYPICASSO_COL_MAX +
+		    1;
+		if (xyp_colour_enable(xyp_table, col))
+			break;
+	}
+	if (tries == 64)
 		return (p);
-	xyp_colour_enable(xyp_table, col);
+	q = xyp_ycolw(p, col);
+	if (!cheri_tag_get(q)) {
+		xyp_colour_disable(xyp_table, col);
+		return (p);
+	}
 	return (q);
 }
 
@@ -344,12 +360,14 @@ rallocx(void *ptr, size_t size, int flags)
 void
 dallocx(void *ptr, int flags)
 {
+	xyp_uncolour(ptr);
 	return (mrs_dallocx(ptr, flags));
 }
 
 void
 sdallocx(void *ptr, size_t size, int flags)
 {
+	xyp_uncolour(ptr);
 	return (mrs_sdallocx(ptr, size, flags));
 }
 

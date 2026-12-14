@@ -135,9 +135,11 @@ xyp_yfence_rvk_all(void)
 
 /*
  * Enable a colour: set its bit, then YFENCE.RVK on the word, so that the
- * colour checks of younger accesses on this hart see it enabled.
+ * colour checks of younger accesses on this hart see it enabled.  Returns
+ * true if the colour was disabled before, false if it was already enabled
+ * (in use by another live allocation).
  */
-static __inline void
+static __inline bool
 xyp_colour_enable(void * __capability table, unsigned long col)
 {
 	volatile uint64_t * __capability w = XYP_ENABLE_WORD(table, col);
@@ -145,8 +147,8 @@ xyp_colour_enable(void * __capability table, unsigned long col)
 
 	__asm __volatile("amoor.d %0, %2, (%1)"
 	    : "=r" (old) : "C" (w), "r" (XYP_ENABLE_MASK(col)) : "memory");
-	(void)old;
 	xyp_yfence_rvk(w);
+	return ((old & XYP_ENABLE_MASK(col)) == 0);
 }
 
 /*
