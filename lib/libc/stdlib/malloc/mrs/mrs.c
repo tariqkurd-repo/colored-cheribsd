@@ -259,27 +259,51 @@ xyp_colour(void *p)
 	return (q);
 }
 
-/* Disable the colour of p before it is freed; abort on a double free. */
 static void
-xyp_uncolour(void *p)
+xyp_double_free(void)
+{
+	static const char msg[] =
+	    "free(): colour already disabled (double free)\n";
+
+	write(STDERR_FILENO, msg, sizeof(msg) - 1);
+	abort();
+}
+
+/*
+ * Freeing a coloured pointer: check that its colour is enabled (otherwise
+ * it is a double free), let the allocator free it, and only then disable
+ * the colour.  Disabling it first would let a revocation sweep started by
+ * another thread revoke the pointer that is being passed to mrs_free()
+ * (the sweep revokes capabilities whose colour is disabled), and mrs would
+ * then abort on the untagged pointer.  Stale copies stay usable only until
+ * the colour is disabled, while the block is still in quarantine.
+ */
+static unsigned long
+xyp_free_begin(void *p)
 {
 	unsigned long col;
 
 	if (p == NULL || xyp_state <= 0 || !cheri_tag_get(p))
-		return;
+		return (0);
 	col = xyp_ycolr(p);
 	if (col == 0)
-		return;
-	if (!xyp_colour_disable(xyp_table, col)) {
-		static const char msg[] =
-		    "free(): colour already disabled (double free)\n";
-		write(STDERR_FILENO, msg, sizeof(msg) - 1);
-		abort();
-	}
+		return (0);
+	if ((*XYP_ENABLE_WORD(xyp_table, col) & XYP_ENABLE_MASK(col)) == 0)
+		xyp_double_free();
+	return (col);
+}
+
+static void
+xyp_free_end(unsigned long col)
+{
+
+	if (col != 0 && !xyp_colour_disable(xyp_table, col))
+		xyp_double_free();
 }
 #else
 #define	xyp_colour(p)	(p)
-#define	xyp_uncolour(p)	do { } while (0)
+#define	xyp_free_begin(p)	0UL
+#define	xyp_free_end(c)	do { (void)(c); } while (0)
 #endif
 
 void *
@@ -297,8 +321,10 @@ malloc_no_quarantine(size_t size)
 void
 free(void *ptr)
 {
-	xyp_uncolour(ptr);
-	return (mrs_free(ptr));
+	unsigned long col = xyp_free_begin(ptr);
+
+	mrs_free(ptr);
+	xyp_free_end(col);
 }
 
 void *
@@ -360,15 +386,19 @@ rallocx(void *ptr, size_t size, int flags)
 void
 dallocx(void *ptr, int flags)
 {
-	xyp_uncolour(ptr);
-	return (mrs_dallocx(ptr, flags));
+	unsigned long col = xyp_free_begin(ptr);
+
+	mrs_dallocx(ptr, flags);
+	xyp_free_end(col);
 }
 
 void
 sdallocx(void *ptr, size_t size, int flags)
 {
-	xyp_uncolour(ptr);
-	return (mrs_sdallocx(ptr, size, flags));
+	unsigned long col = xyp_free_begin(ptr);
+
+	mrs_sdallocx(ptr, size, flags);
+	xyp_free_end(col);
 }
 
 /*

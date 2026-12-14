@@ -16,6 +16,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+/*
+ * Call the allocator through volatile pointers so that the compiler
+ * cannot elide malloc/free pairs or the double free.
+ */
+static void *(*volatile xmalloc)(size_t) = malloc;
+static void *(*volatile xrealloc)(void *, size_t) = realloc;
+static void (*volatile xfree)(void *) = free;
+#define	malloc(n)	xmalloc(n)
+#define	realloc(p, n)	xrealloc(p, n)
+#define	free(p)		xfree(p)
+
 static sigjmp_buf env;
 static volatile int got_sig;
 
