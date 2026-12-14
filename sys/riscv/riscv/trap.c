@@ -668,6 +668,24 @@ do_trap_supervisor(struct trapframe *frame)
 		    (frame->tf_stval & 0x3) != 0x3 ? 4 : 8,
 		    frame->tf_stval, (unsigned long)frame->tf_sepc);
 		break;
+#ifdef XYPICASSO
+	case SCAUSE_CHERI_LOAD_COLOUR_FAULT:
+	case SCAUSE_CHERI_STORE_AMO_COLOUR_FAULT:
+		/*
+		 * copyin/copyout etc. through a user capability whose colour
+		 * is disabled (use after free): fail with EFAULT.
+		 */
+		if (curthread->td_pcb->pcb_onfault != 0) {
+			frame->tf_a[0] = EFAULT;
+			frame->tf_sepc = curthread->td_pcb->pcb_onfault;
+			break;
+		}
+		dump_regs(frame);
+		panic("Colour fault (cause %lu) at %#016lx: %#016lx",
+		    (unsigned long)exception, (unsigned long)frame->tf_sepc,
+		    frame->tf_stval);
+		break;
+#endif
 #if __has_feature(capabilities)
 #if defined(__riscv_y)
 	case SCAUSE_CHERI_INST_ACCESS_FAULT:
