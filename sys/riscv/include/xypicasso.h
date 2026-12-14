@@ -82,7 +82,7 @@
 #if __has_feature(capabilities)
 
 /* Read the COL field of a capability. */
-static __inline __always_inline unsigned long
+static __always_inline unsigned long
 xyp_ycolr(const void * __capability c)
 {
 	unsigned long col;
@@ -97,7 +97,7 @@ xyp_ycolr(const void * __capability c)
  * (no exception) if the input is coloured, sealed, malformed or if col does
  * not fit in COLBITS.
  */
-static __inline __always_inline void * __capability
+static __always_inline void * __capability
 xyp_ycolw(const void * __capability c, unsigned long col)
 {
 	void * __capability r;
@@ -112,7 +112,7 @@ xyp_ycolw(const void * __capability c, unsigned long col)
  * the colour checks of younger accesses, synchronising the XLEN-bit word of
  * colour enables that contains the address in rs1.
  */
-static __inline __always_inline void
+static __always_inline void
 xyp_yfence_rvk(const volatile void * __capability addr)
 {
 
@@ -121,7 +121,7 @@ xyp_yfence_rvk(const volatile void * __capability addr)
 }
 
 /* YFENCE.RVK x0: synchronise all colour enables within Xctbc. */
-static __inline __always_inline void
+static __always_inline void
 xyp_yfence_rvk_all(void)
 {
 

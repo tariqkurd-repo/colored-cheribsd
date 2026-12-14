@@ -124,9 +124,9 @@ xypicasso_probe(void)
 	col = xyp_ycolr(c);
 	if (xypicasso_probe_faulted)
 		goto out;
-	if (!cheri_gettag(c) || col != XYPICASSO_COL_MAX) {
+	if (!cheri_tag_get(c) || col != XYPICASSO_COL_MAX) {
 		printf("xypicasso: YCOLW/YCOLR self-test failed (tag %d col "
-		    "%#lx)\n", (int)cheri_gettag(c), col);
+		    "%#lx)\n", (int)cheri_tag_get(c), col);
 		xypicasso_probe_faulted = true;
 		goto out;
 	}
@@ -197,4 +197,4 @@ xypicasso_init(void *arg __unused)
 	    "%d-bit colours, colour table at %#lx\n", XYPICASSO_COLBITS,
 	    (u_long)xypicasso_ctable_va);
 }
-SYSINIT(xypicasso, SI_SUB_CPU, SI_ORDER_ANY, xypicasso_init, NULL);
+SYSINIT(xypicasso, SI_SUB_EXEC, SI_ORDER_ANY, xypicasso_init, NULL);
